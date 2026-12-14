@@ -1,0 +1,24 @@
+# Bağımlılıklar ve derleme çıktıları
+node_modules/
+dist/
+coverage/
+
+# Gizli ayarlar
+.env
+.env.*
+!.env.example
+
+# Yedekler, eski kopyalar ve büyük ikili dosyalar
+backups/
+*.docx
+~$*
+
+# İndirilen portre fotoğrafları (liste: backend/scripts/demo-portraits.json)
+backend/data/portraits/
+
+# Test çıktıları
+e2e/screenshots/
+*.log
+
+# Deneme üniversite servisinin yerel verisi (ÖDO veritabanından üretilir)
+backend/data/universite-deneme/

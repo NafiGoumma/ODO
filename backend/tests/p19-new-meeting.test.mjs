@@ -1,0 +1,130 @@
+// Yeni Görüşme: konu ve açıklama, tek ve grup görüşmesi, talep eden, çakışma, öğrenci seçimi ve yetkiler.
+import { call, check, db, login, section, summary } from './lib.mjs';
+
+const T1 = await login('danisman@ods.edu.tr');
+const T2 = await login('danisman2@ods.edu.tr');
+const TS = await login('ogrenci@ods.edu.tr');
+const d = await db();
+const col = (n) => d.collection(n);
+const advisor = await col('users').findOne({ email: 'danisman@ods.edu.tr' });
+const mine = await col('users').find({ role: 'ogrenci', danisman: advisor._id, isActive: { $ne: false } }).toArray();
+const foreign = await col('users').findOne({ role: 'ogrenci', danisman: { $ne: advisor._id } });
+const ids = mine.map((s) => String(s._id));
+const ali = String(mine.find((s) => s.email === 'ogrenci@ods.edu.tr')._id);
+const post = (body, token = T1) => call('/advising/meetings', { method: 'POST', body, token });
+const at = (day, time) => new Date(`${day}T${time}:00+03:00`).toISOString();
+const count = () => col('advisingmeetings').countDocuments({ advisorId: advisor._id });
+
+section('Doğrulama');
+const good = { studentIds: [ali], scheduledAt: at('2098-03-02', '10:00'), title: 'Staj planlaması', description: 'Yaz stajı için plan.' };
+const before = await count();
+check('tarih zorunlu', (await post({ ...good, scheduledAt: undefined })).status === 400);
+check('konu zorunlu', (await post({ ...good, title: undefined })).status === 400 && (await post({ ...good, title: '   ' })).status === 400);
+check('en az bir öğrenci', (await post({ ...good, studentIds: [] })).status === 400);
+check('başka danışmanın öğrencisi eklenemez; hiçbir kayıt oluşmaz', (await post({ ...good, studentIds: [ali, String(foreign._id)] })).status === 404 && (await count()) === before);
+check('açıklama sınırı', (await post({ ...good, description: 'a'.repeat(2001) })).status === 400);
+
+section('Tek öğrencili görüşme');
+let r = await post(good);
+const first = await col('advisingmeetings').findOne({ title: 'Staj planlaması' });
+check('oluşur: konu, açıklama, süre 30 dk, durum planlandı', r.status === 201 && first.description === good.description && first.durationMin === 30 && first.status === 'scheduled', r.data.message);
+check('talep eden "Danışman"; serbest konu "other" koduyla saklanır', first.requestedBy === 'advisor' && first.topic === 'other');
+const row = (await call('/advising/records?from=2098-03-02&to=2098-03-02', { token: T1 })).data.records[0];
+check('Görüşmelerim’de konu ve "Yaklaşan" durumu', row.subject === 'Staj planlaması' && row.state === 'upcoming' && row.requestedBy === 'advisor', row);
+const seen = (await call('/advising/meetings', { token: TS })).data.meetings.find((m) => m.title === 'Staj planlaması');
+check('katılan öğrenci açıklamayı görür', seen?.description === good.description);
+check('öğrenciye konu ile bildirim', Boolean(await col('notifications').findOne({ recipient: mine.find((s) => String(s._id) === ali)._id, type: 'meeting_scheduled', message: /Staj planlaması/ })));
+r = await post({ studentIds: [ali], scheduledAt: at('2098-03-03', '10:00'), title: 'akademik başarı' });
+check('hazır konu adı yazılırsa kodu da kaydedilir', r.status === 201 && r.data.meeting.topic === 'academic' && r.data.meeting.title === 'akademik başarı', r.data.meeting);
+
+section('Konu süzgeci');
+const records = (q) => call(`/advising/records?limit=50${q}`, { token: T1 });
+const all = (await records('')).data;
+check('süzgeç listesi kayıtlardaki konulardan oluşur', all.subjects.includes('Staj planlaması') && all.subjects.every((s) => typeof s === 'string' && s));
+const filtered = (await records(`&subject=${encodeURIComponent('Staj planlaması')}`)).data;
+check('serbest konuya göre süzme', filtered.matched === 1 && filtered.records[0].subject === 'Staj planlaması');
+const preset = (await records(`&subject=${encodeURIComponent('Kariyer')}`)).data;
+check('hazır konu: başlığı olmayan eski kayıtlar da bulunur', preset.records.every((x) => x.subject === 'Kariyer'), preset.matched);
+
+section('Grup görüşmesi');
+const start = await count();
+r = await post({ studentIds: ids, scheduledAt: at('2098-03-04', '14:00'), title: 'Bölüm tanıtımı' });
+check('birden çok öğrenci için TEK kayıt', r.status === 201 && (await count()) === start + 1 && r.data.meeting.studentIds.length === ids.length);
+const detail = (await call(`/advising/meetings/${r.data.meeting._id}`, { token: T1 })).data.meeting;
+check('ayrıntıda bütün katılımcılar', detail.studentIds.length === ids.length);
+check('her katılımcıya bildirim', (await col('notifications').countDocuments({ type: 'meeting_scheduled', message: /Bölüm tanıtımı/ })) === ids.length);
+check('aynı öğrenci iki kez yazılsa da bir kez eklenir', (await post({ studentIds: [ali, ali], scheduledAt: at('2098-03-05', '09:00'), title: 'Tekil' })).data.meeting.studentIds.length === 1);
+
+section('Zaman çakışması');
+const clash = async (time) => (await post({ studentIds: [ali], scheduledAt: at('2098-03-02', time), title: 'Çakışma denemesi' })).status;
+check('aynı saat 409', (await clash('10:00')) === 409);
+r = await post({ studentIds: [ali], scheduledAt: at('2098-03-02', '10:15'), title: 'Çakışma denemesi' });
+check('kısmen üst üste binen saat 409; Türkçe açıklama', r.status === 409 && /başka bir görüşmeniz var/.test(r.data.message), r.data.message);
+check('önceden biten saat 409', (await clash('09:45')) === 409);
+check('bitişik saatler serbest', (await clash('10:30')) === 201 && (await clash('09:30')) === 201);
+const other = await col('users').findOne({ role: 'ogrenci', danisman: (await col('users').findOne({ email: 'danisman2@ods.edu.tr' }))._id });
+check('başka danışmanın takvimi etkilenmez', (await post({ studentIds: [String(other._id)], scheduledAt: at('2098-03-02', '10:00'), title: 'Diğer danışman' }, T2)).status === 201);
+const iptal = String(first._id);
+await call(`/advising/meetings/${iptal}`, { method: 'PATCH', token: T1, body: { status: 'cancelled' } });
+check('iptal edilen görüşmenin saati yeniden kullanılabilir', (await clash('10:00')) === 201);
+r = await call(`/advising/meetings/${iptal}`, { method: 'PATCH', token: T1, body: { scheduledAt: at('2098-03-02', '10:30'), status: 'scheduled' } });
+check('düzenlerken dolu saate taşınamaz', r.status === 409, r.status);
+r = await call(`/advising/meetings/${iptal}`, { method: 'PATCH', token: T1, body: { description: 'Yalnız açıklama' } });
+check('saat değişmeyen düzenleme engellenmez', r.status === 200);
+r = await call(`/advising/meetings/${iptal}`, { method: 'PATCH', token: T1, body: { status: 'scheduled' } });
+check('iptalden geri alınan görüşme dolu saate dönemez', r.status === 409, r.status);
+const early = await col('advisingmeetings').findOne({ advisorId: advisor._id, status: 'scheduled', scheduledAt: new Date(at('2098-03-02', '09:30')) });
+r = await call(`/advising/meetings/${early._id}`, { method: 'PATCH', token: T1, body: { durationMin: 60 } });
+check('süre sonraki görüşmeye taşacak kadar uzatılamaz', r.status === 409, r.status);
+check('süre kısaltmak engellenmez', (await call(`/advising/meetings/${early._id}`, { method: 'PATCH', token: T1, body: { durationMin: 15 } })).status === 200);
+const twice = await Promise.all([1, 2, 3].map(() => post({ studentIds: [ali], scheduledAt: at('2098-03-09', '11:00'), title: 'Eşzamanlı' })));
+check('aynı anda gelen kayıtlardan yalnızca biri oluşur', JSON.stringify(twice.map((x) => x.status).sort()) === '[201,409,409]' && (await col('advisingmeetings').countDocuments({ advisorId: advisor._id, title: 'Eşzamanlı' })) === 1, twice.map((x) => x.status));
+const req = await call('/advising/meeting-requests', { method: 'POST', token: TS, body: { topic: 'career', reason: 'Görüşmek istiyorum' } });
+r = await call(`/advising/meeting-requests/${req.data.request._id}/approve`, { method: 'POST', token: T1, body: { scheduledAt: at('2098-03-02', '10:00') } });
+check('talep dolu saate onaylanamaz ve bekliyor kalır', r.status === 409 && (await col('meetingrequests').findOne({ status: 'pending' })) !== null, r.status);
+
+section('Geçmiş tarih');
+// Saatlik bildirim sınırı kullanıcı başınadır: bu bölüm ikinci danışmanla çalışır
+const second = await col('users').findOne({ email: 'danisman2@ods.edu.tr' });
+const theirs = () => col('advisingmeetings').countDocuments({ advisorId: second._id });
+const late = (body) => post(body, T2);
+const pupil = String(other._id);
+const total = await theirs();
+r = await late({ studentIds: [pupil], scheduledAt: new Date(Date.now() - 60000).toISOString(), title: 'Geçmiş deneme' });
+check('geçmiş zamana görüşme planlanamaz', r.status === 400 && /ileri bir tarih/.test(r.data.message) && (await theirs()) === total, r.data.message);
+check('açıkça "planlandı" denilse de planlanamaz', (await late({ studentIds: [pupil], scheduledAt: at('2026-01-07', '10:00'), title: 'Geçmiş deneme', status: 'scheduled' })).status === 400);
+check('ileri tarihli görüşme "yapıldı" olarak yazılamaz', (await late({ studentIds: [pupil], scheduledAt: at('2098-03-14', '10:00'), title: 'Erken', status: 'done' })).status === 400 && (await theirs()) === total);
+check('başka durum kabul edilmez', (await late({ studentIds: [pupil], scheduledAt: at('2026-01-07', '10:00'), title: 'Durum', status: 'cancelled' })).status === 400);
+const notes = () => col('notifications').countDocuments({ type: 'meeting_scheduled' });
+const noted = await notes();
+r = await late({ studentIds: [pupil], scheduledAt: at('2026-01-07', '10:00'), title: 'Sonradan kaydedilen', status: 'done' });
+check('yapılmış görüşme sonradan kaydedilir; bildirim gitmez', r.status === 201 && r.data.meeting.status === 'done' && (await notes()) === noted, r.data.message);
+const record = (await call('/advising/records?state=done', { token: T2 })).data.records.find((x) => x.subject === 'Sonradan kaydedilen');
+check('Görüşmelerim’de "Yapıldı"; öğrenci geçmişinde görünür', record?.state === 'done' && (await call('/advising/my-meetings', { token: await login(other.email) })).data.meetings.some((m) => m.subject === 'Sonradan kaydedilen'), record);
+const patchAt = (id, body) => call(`/advising/meetings/${id}`, { method: 'PATCH', token: T2, body });
+const planned = (await late({ studentIds: [pupil], scheduledAt: at('2098-03-12', '10:00'), title: 'Taşınacak' })).data.meeting;
+r = await patchAt(planned._id, { scheduledAt: at('2020-03-12', '10:00') });
+check('görüşme geçmişe taşınamaz', r.status === 400 && (await col('advisingmeetings').findOne({ title: 'Taşınacak' })).scheduledAt.toISOString() === planned.scheduledAt, r.status);
+const oldAt = new Date('2026-01-05T10:00:37+03:00');
+const old = (await col('advisingmeetings').insertOne({ advisorId: second._id, studentIds: [other._id], scheduledAt: oldAt, durationMin: 30, channel: 'in_person', topic: 'academic', title: 'Eski görüşme', status: 'scheduled', createdAt: new Date(), updatedAt: new Date() })).insertedId;
+r = await patchAt(old, { scheduledAt: at('2026-01-05', '10:00'), status: 'done', summary: 'Sonradan yazılan özet' });
+check('geçmiş görüşmenin sonucu ve özeti yazılır; saati kaymaz', r.status === 200 && r.data.meeting.status === 'done' && r.data.meeting.scheduledAt === oldAt.toISOString(), [r.status, r.data.meeting?.scheduledAt]);
+check('yapılmış görüşmenin tarihi düzeltilebilir', (await patchAt(old, { scheduledAt: at('2026-01-06', '10:00') })).status === 200);
+check('geçmiş bir zamana yeniden planlanamaz', (await patchAt(old, { scheduledAt: at('2026-01-08', '10:00'), status: 'scheduled' })).status === 400);
+check('geçmiş görüşme ileri bir zamana alınabilir', (await patchAt(old, { scheduledAt: at('2098-03-13', '10:00'), status: 'scheduled' })).status === 200);
+
+section('Saatlik sınır');
+const policy = (res) => res.headers.get('ratelimit-policy');
+check('görüşme oluşturma sınırı saatte 100', policy(await post({})) === '100;w=3600', policy(await post({})));
+const burst = [];
+for (let i = 0; i < 25; i++) burst.push((await post({})).status);
+check('20’den fazla istek engellenmez', burst.every((s) => s === 400), [...new Set(burst)]);
+const asked = await call('/advising/meeting-requests', { method: 'POST', token: TS, body: {} });
+check('öğrenci talebi sınırı 20 olarak kalır', policy(asked) === '20;w=3600', policy(asked));
+
+section('Öğrenci seçimi');
+const selection = (await call('/danisman/my-students/selection?form=complete', { token: T1 })).data.students;
+check('seçim listesi ad ve numara taşır', selection.length > 0 && selection.every((s) => s.name && s.studentNo && s.form === 'complete'));
+check('öğrenci görüşme oluşturamaz (403)', (await post(good, TS)).status === 403);
+
+await summary();

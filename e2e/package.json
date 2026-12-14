@@ -1,0 +1,13 @@
+{
+  "name": "odo-e2e",
+  "private": true,
+  "type": "module",
+  "description": "ÖDO arayüz duman testleri (gerçek Chrome ile)",
+  "scripts": {
+    "smoke": "node run-smoke.mjs"
+  },
+  "devDependencies": {
+    "axe-core": "4.10.2",
+    "puppeteer-core": "23.11.1"
+  }
+}

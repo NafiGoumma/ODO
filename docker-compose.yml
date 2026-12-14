@@ -1,0 +1,85 @@
+# ÖDO — deneme kurulumu: veritabanı, API ve arayüz. Yalnızca bu bilgisayardan erişilir (http://localhost:8080).
+# Anlatım: BASLAT.md
+name: odo
+
+services:
+  mongo:
+    image: mongo:7
+    # Danışman değişiklikleri veritabanı işlemi (transaction) olduğundan tek sunuculu replica set gerekir
+    command: ["--replSet", "rs0", "--bind_ip_all"]
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      # İlk açılışta replica set'i başlatır; sunucu yazmaya hazır olunca "sağlıklı" sayılır
+      test: ["CMD", "mongosh", "--quiet", "--eval", "try { rs.status() } catch (e) { rs.initiate({_id:'rs0',members:[{_id:0,host:'mongo:27017'}]}) }; if (!db.hello().isWritablePrimary) quit(1)"]
+      interval: 5s
+      timeout: 10s
+      retries: 30
+      start_period: 10s
+    restart: unless-stopped
+
+  # İlk açılışta ./data/ods.archive.gz (demo veri + fotoğraflar) yüklenir; veritabanı doluysa dokunmaz.
+  restore:
+    image: mongo:7
+    volumes:
+      - ./data:/seed:ro
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        n=$$(mongosh --quiet --host mongo ods --eval "db.users.countDocuments()")
+        if [ "$$n" = "0" ] && [ -f /seed/ods.archive.gz ]; then
+          mongorestore --quiet --host mongo --archive=/seed/ods.archive.gz --gzip --nsInclude='ods.*'
+          echo "Veri yuklendi"
+        else echo "Veri yuklemesi atlandi (mevcut kullanici: $$n)"; fi
+    depends_on:
+      mongo:
+        condition: service_healthy
+    restart: "no"
+
+  api:
+    build: ./backend
+    environment:
+      MONGO_URI: mongodb://mongo:27017/ods?replicaSet=rs0
+      HOST: 0.0.0.0
+      PORT: "5000"
+      # development: boş veritabanına demo veri yüklenir. Bu kurulum gerçek kullanım için değildir.
+      NODE_ENV: development
+      CLIENT_URL: http://localhost:8080
+      TZ: Europe/Istanbul
+      # Üniversite API'si: gerçek adres gelene kadar aynı kapsayıcıda deneme üniversite servisi (uydurma veri)
+      UNIVERSITY_MOCK: "1"
+      UNIVERSITY_API_KEY: deneme-anahtari
+      UNIVERSITY_SYNC_HOUR: "3"
+      UNIVERSITY_MOCK_FILE: /tmp/universite-deneme.json
+      # Panelden bağlantı adresi yalnızca bu sunuculara verilebilir (deneme servisi bu bilgisayarda olduğundan ayrıca izinlidir)
+      UNIVERSITY_ALLOWED_HOSTS: tf.selcuk.edu.tr
+      # E-posta (Faz 8): deneme kurulumunda gerçek e-posta gönderilmez; iletiler yalnızca kaydedilir
+      MAIL_TRANSPORT: json
+    volumes:
+      # Panelden kaydedilen gizli ayarların şifreleme anahtarı (ilk açılışta üretilir, silinmez)
+      - api-secrets:/app/secrets
+    depends_on:
+      mongo:
+        condition: service_healthy
+      restore:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 90s
+    restart: unless-stopped
+
+  web:
+    build: ./frontend
+    ports:
+      - "127.0.0.1:8080:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    restart: unless-stopped
+
+volumes:
+  mongo-data:
+  api-secrets:

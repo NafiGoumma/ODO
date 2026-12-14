@@ -1,0 +1,23 @@
+{
+ "note": "Akademik birim sayfasında (anasayfa/akademik) yer almayan, resmî telefon rehberinde \"Rektörlüğe Bağlı Bölümler\" başlığı altında yayımlanan birimler. Sayfadan elle aktarılmıştır; veri toplama aracı bu dosyayı sonuca ekler.",
+ "verifiedAt": "2026-11-26",
+ "source": "https://selcuk.edu.tr/icerik/telefon-rehberi",
+ "units": [
+  {
+   "key": "su:5456",
+   "name": "Atatürk İlkeleri ve İnkılap Tarihi Bölüm Başkanlığı",
+   "unitType": "rectorate_department",
+   "sourceUrls": ["https://selcuk.edu.tr/icerik/telefon-rehberi", "https://selcuk.edu.tr/icerik/telefon-rehberi/birim/5456"],
+   "verifiedAt": "2026-11-26",
+   "children": []
+  },
+  {
+   "key": "su:5457",
+   "name": "Türk Dili Bölümü Başkanlığı",
+   "unitType": "rectorate_department",
+   "sourceUrls": ["https://selcuk.edu.tr/icerik/telefon-rehberi", "https://selcuk.edu.tr/icerik/telefon-rehberi/birim/5457"],
+   "verifiedAt": "2026-11-26",
+   "children": []
+  }
+ ]
+}

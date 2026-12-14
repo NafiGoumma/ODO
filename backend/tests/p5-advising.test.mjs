@@ -1,0 +1,78 @@
+// P5: danışman atama tarihçesi, görüşmeler ve pasif hesapların erişimi
+import { assignAdvisor, call, check, section, login, db, setLifecycle, summary, unassign, headLogin } from './lib.mjs';
+
+const d = await db();
+const users = d.collection('users');
+const A = await headLogin();
+const D = await login('danisman@ods.edu.tr');
+const D2 = await login('danisman2@ods.edu.tr');
+const S = await login('ogrenci@ods.edu.tr');
+const S2 = await login('ogrenci2@ods.edu.tr');
+const u = (email) => users.findOne({ email });
+const d1 = await u('danisman@ods.edu.tr');
+const d2 = await u('danisman2@ods.edu.tr');
+const ali = await u('ogrenci@ods.edu.tr');
+const elif = await u('ogrenci2@ods.edu.tr');
+const can = await u('ogrenci3@ods.edu.tr');
+const arslan = await u('h.arslan@ods.edu.tr');
+const assignments = d.collection('advisorassignments');
+
+section('Danışman atama tarihçesi');
+check('mevcut eşleştirmeler etkin atama kaydına sahip', (await assignments.countDocuments({ status: 'active' })) === (await users.countDocuments({ role: 'ogrenci', danisman: { $ne: null } })));
+let r = await assignAdvisor(A, can._id, d1._id);
+check('atama yapılır', r.status === 200);
+r = await assignAdvisor(A, can._id, d2._id);
+const hist = await assignments.find({ studentId: can._id }).sort({ validFrom: 1 }).toArray();
+check('danışman değişince eski atama tarihle kapanır, yenisi açılır', hist.length === 3 && hist.slice(0, 2).every((x) => x.status === 'ended' && x.validTo) && hist[2].status === 'active' && String(hist[2].advisorId) === String(d2._id));
+r = await call(`/admin/directory/${can._id}`, { token: A });
+check('yönetim öğrenci dosyasında atama geçmişini görür', r.data.assignments?.length === 3 && r.data.assignments[0].advisor === d2.name);
+r = await call(`/danisman/students/${can._id}`, { token: D2 });
+check('yeni danışman geçmişi görür', r.data.assignments?.length === 3);
+r = await call(`/danisman/students/${can._id}`, { token: D });
+check('eski danışman artık öğrenciyi göremez → 404', r.status === 404);
+
+section('Görüşmeler');
+r = await call('/advising/meetings', { method: 'POST', token: D, body: { studentIds: [String(arslan._id)], scheduledAt: new Date(Date.now() + 10 * 86400000).toISOString(), topic: 'academic' } });
+check('danışman, öğrencisi olmayan biri için görüşme açamaz → 404', r.status === 404);
+r = await call('/advising/meetings', { method: 'POST', token: D, body: { studentIds: [String(ali._id), String(elif._id)], scheduledAt: new Date(Date.now() + 11 * 86400000).toISOString(), topic: 'career', channel: 'online', title: 'Test grup görüşmesi', summary: 'Paylaşılan özet', privateNote: 'GİZLİ NOT' } });
+const mtId = r.data.meeting?._id;
+check('grup görüşmesi oluşturulur', r.status === 201);
+const n = await d.collection('notifications').findOne({ recipient: ali._id, type: 'meeting_scheduled' }, { sort: { createdAt: -1 } });
+check('öğrenciye görüşme bildirimi gider', n && /görüşme planladı/.test(n.message));
+r = await call('/advising/meetings', { method: 'POST', token: D, body: { studentIds: [String(ali._id)], scheduledAt: 'yarın', topic: 'academic' } });
+check('geçersiz tarih → 400', r.status === 400);
+r = await call('/advising/meetings', { method: 'POST', token: D, body: { studentIds: [String(ali._id)], scheduledAt: new Date().toISOString(), topic: 'piknik' } });
+check('sözlükte olmayan konu → 400', r.status === 400);
+r = await call('/advising/meetings', { token: S });
+const mine = r.data.meetings?.find((m) => m._id === mtId);
+check('öğrenci kendi görüşmesini özetiyle görür', mine && mine.summary === 'Paylaşılan özet');
+check('öğrenci danışmanın özel notunu göremez', r.data.meetings.every((m) => m.privateNote === undefined) && !JSON.stringify(r.data).includes('GİZLİ NOT'));
+check('öğrenci grup görüşmesinde diğer öğrencinin kimliğini görmez', mine.studentIds.length === 1 && mine.studentIds[0] === String(ali._id));
+r = await call(`/advising/meetings/${mtId}`, { method: 'PATCH', token: D2, body: { status: 'done' } });
+check('başka danışman görüşmeyi değiştiremez → 404', r.status === 404);
+r = await call(`/advising/meetings/${mtId}`, { method: 'PATCH', token: D, body: { status: 'done', summary: 'Tamamlandı' } });
+check('danışman görüşmeyi "yapıldı" olarak kapatır', r.status === 200 && r.data.meeting.status === 'done');
+r = await call('/advising/meetings', { token: A });
+check('yönetici görüşme içeriğini listeleyemez → 403', r.status === 403);
+r = await call('/advising/stats', { token: A });
+check('yönetici yalnızca toplu sayıları görür', r.status === 200 && r.data.meetings.done >= 2 && !JSON.stringify(r.data).match(/privateNote|summary|GİZLİ/));
+r = await call('/advising/stats', { token: A });
+check('dekanın sayıları kapsamlı', r.status === 200 && (r.data.meetings.done || 0) <= (await d.collection('advisingmeetings').countDocuments({ status: 'done' })));
+
+section('Pasif hesaplar: kayıt korunur, erişim kapanır');
+r = await call(`/admin/users/${arslan._id}?permanent=true`, { method: 'DELETE', token: A });
+check('hesap kalıcı silinemez → 405', r.status === 405);
+r = await call(`/admin/users/${ali._id}?permanent=true`, { method: 'DELETE', token: A });
+check('dekan için de kalıcı silme yok → 405', r.status === 405);
+const H = await login('h.arslan@ods.edu.tr');
+for (const s of await users.find({ danisman: arslan._id }).toArray()) await unassign(s._id);
+await setLifecycle(arslan._id, 'inactive');
+check('pasif danışmanın giriş denemesi → 401', !(await login('h.arslan@ods.edu.tr')));
+r = await call('/auth/me', { token: H });
+check('pasif hesabın eski oturumu → 401', r.status === 401);
+check('yönetici danışman atayamaz (uç yok) → 404', (await call('/admin/directory/advisor', { method: 'POST', token: A, body: { ids: [String(can._id)], advisorId: String(arslan._id) } })).status === 404);
+await setLifecycle(ali._id, 'inactive');
+r = await call('/danisman/my-students/selection', { token: D });
+check('pasif öğrenci danışman listesinde çıkmaz', !r.data.students.some((x) => x.studentNo === ali.studentNo));
+
+await summary();

@@ -1,0 +1,39 @@
+{
+  "name": "ods-backend",
+  "version": "1.0.0",
+  "description": "Öğrenci Danışmanlık Otomasyonu - API",
+  "main": "src/server.js",
+  "type": "commonjs",
+  "scripts": {
+    "dev": "node --watch-path=src src/server.js",
+    "start": "node src/server.js",
+    "seed": "node src/seed.js",
+    "test": "node scripts/run-tests.js api",
+    "accounts": "node scripts/accounts-report.js",
+    "test:security": "node scripts/run-tests.js security",
+    "university:sync": "node scripts/university-sync.js",
+    "migrate:profiles": "node scripts/migrate-profiles.js",
+    "test:all": "node scripts/run-tests.js",
+    "demo:home": "node scripts/demo-home.js",
+    "fetch:org": "node scripts/fetch-official-org.js",
+    "import:official": "node scripts/import-official-org.js",
+    "search:rebuild": "node scripts/search-rebuild.js",
+    "report:org": "node scripts/org-report.js",
+    "demo:consents": "node scripts/demo-consents.js",
+    "migrate:meeting-channel": "node scripts/migrate-meeting-channel.js",
+    "migrate:terms": "node scripts/migrate-terms.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^3.0.3",
+    "cors": "^2.8.6",
+    "dotenv": "^18.0.8",
+    "express": "^5.3.0",
+    "express-rate-limit": "^8.7.0",
+    "helmet": "^8.1.0",
+    "jsonwebtoken": "^9.0.3",
+    "mongodb-memory-server": "^11.3.0",
+    "mongoose": "^9.11.2",
+    "nodemailer": "^10.6.6",
+    "zod": "^3.23.8"
+  }
+}

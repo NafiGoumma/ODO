@@ -1,0 +1,152 @@
+/* Yazı tipleri uygulamayla birlikte gelir (dış istek yoktur). Ağırlık dosyaları unicode-range ile Türkçe harfleri içerir. */
+@import "@fontsource/source-sans-3/400.css";
+@import "@fontsource/source-sans-3/600.css";
+@import "@fontsource/source-sans-3/700.css";
+@import "@fontsource/manrope/700.css";
+@import "@fontsource/manrope/800.css";
+@import "tailwindcss";
+
+/* Sade tasarım (01.12.2026): lacivert menü, sarı yalnızca dokunuş olarak; içerikte renk yalnızca dikkat gerektiren yerde */
+@theme {
+  --font-sans: "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
+  --font-display: "Manrope", "Source Sans 3", ui-sans-serif, system-ui, sans-serif;
+
+  /* Rahat okunur ölçek */
+  --text-xs: 0.8125rem;
+  --text-xs--line-height: 1.15rem;
+  --text-sm: 0.9375rem;
+  --text-sm--line-height: 1.4rem;
+
+  /* su-blue / su-navy adları korunur: metin ve seçili durumlar laciverttir */
+  --color-su-blue: #10203f;
+  --color-su-blue-dark: #081226;
+  --color-su-navy: #10203f;
+  --color-su-yellow: #ffc90d;
+  --color-su-yellow-dark: #f0b800;
+  --color-su-footer: #0f172a;
+
+  --color-ink: #111b33;
+  --color-body: #2b3450;
+  --color-muted: #555d70; /* WCAG AA: sayfa zemini üzerinde 5.4:1 */
+  --color-canvas: #ecebe6;
+  --color-surface: #fcfbf8;
+  --color-soft: #f1efe8;
+  --color-line: #dad7cd;
+  --color-outline: #c9c5b8;
+  --color-field: #8f8a7b;
+  --color-tint: #fff7da;
+  --color-on-yellow: #1c1604;
+  --color-nav: #aeb9d1;
+  --color-nav-label: #8694b3;
+
+  /* Durum renkleri: kalan süre ve dikkat gerektiren durumlar */
+  --color-ok-bg: #cfebd8;
+  --color-ok: #0c5230;
+  --color-soon-bg: #ffdcc2;
+  --color-soon: #8a3305;
+  --color-urgent-bg: #fbd0d0;
+  --color-urgent: #8c1c1c;
+
+  --shadow-card: 0 2px 8px rgb(16 32 63 / 0.07);
+
+  --animate-rise: rise 0.45s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+  --animate-fade: fade 0.2s ease-out both;
+  --animate-slide: slide 0.25s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(10px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
+  }
+  @keyframes slide {
+    from { transform: translateX(-100%); }
+    to { transform: none; }
+  }
+}
+
+@layer base {
+  html {
+    -webkit-tap-highlight-color: transparent;
+  }
+  body {
+    @apply bg-canvas text-ink font-sans antialiased;
+    font-feature-settings: "tnum" 1;
+  }
+  h1, h2, h3 {
+    font-family: var(--font-display);
+  }
+  /* Sayfa adı üst çubukta yazar; h1 ekran okuyucular için içerikte kalır */
+  .app-main h1 {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  ::selection {
+    background: var(--color-su-yellow);
+    color: var(--color-su-navy);
+  }
+  :focus-visible {
+    outline: 2px solid var(--color-su-navy);
+    outline-offset: 2px;
+  }
+  /* Lacivert zeminde odak sarıdır */
+  .on-navy :focus-visible {
+    outline-color: var(--color-su-yellow);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      transition-duration: 0.01ms !important;
+    }
+  }
+}
+
+@utility card {
+  @apply bg-surface border border-line rounded-2xl shadow-card;
+}
+@utility input {
+  @apply w-full min-h-11 rounded-full border-[1.5px] border-field bg-white px-4 py-2 text-sm text-ink placeholder:text-muted outline-none transition focus:border-su-navy focus:ring-4 focus:ring-su-navy/20 disabled:bg-soft disabled:text-muted;
+  /* Çok satırlı alan tam yuvarlak olamaz */
+  &:is(textarea) {
+    border-radius: 1.25rem;
+  }
+  /* Açılır listenin oku kenardan içeride durur */
+  &:is(select) {
+    appearance: none;
+    padding-right: 2.5rem;
+    background-repeat: no-repeat;
+    background-position: right 1rem center;
+    background-size: 0.75rem;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 12 12'%3E%3Cpath d='M2 4l4 4 4-4' fill='none' stroke='%23111B33' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  }
+}
+@utility label {
+  @apply block text-xs font-bold text-ink mb-1.5;
+}
+@utility btn {
+  @apply inline-flex items-center justify-center gap-2 min-h-[2.625rem] rounded-full border-[1.5px] border-transparent px-5 py-2 text-sm font-bold transition cursor-pointer select-none disabled:opacity-55 disabled:cursor-not-allowed active:scale-[0.98];
+}
+@utility btn-primary {
+  @apply btn bg-su-yellow text-on-yellow hover:bg-su-yellow-dark;
+}
+@utility btn-ghost {
+  @apply btn border-outline bg-surface text-ink hover:bg-soft;
+}
+@utility btn-danger {
+  @apply btn bg-urgent-bg text-urgent hover:brightness-95;
+}
+@utility btn-sm {
+  @apply min-h-[2.125rem] px-3.5 py-1 text-xs;
+}
+@utility th {
+  @apply text-left text-xs font-bold text-muted px-4 py-3 bg-soft whitespace-nowrap;
+}
+@utility td {
+  @apply px-4 py-3 text-sm border-t border-line align-middle;
+}
